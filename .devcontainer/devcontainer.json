@@ -1,0 +1,17 @@
+{
+  "name": "ETL Spark Java DevContainer",
+  "dockerFile": "Dockerfile",
+  "context": "..",
+
+  "workspaceFolder": "/workspaces/etl-spark-java",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/etl-spark-java,type=bind",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-azuretools.vscode-docker",
+        "vscjava.vscode-java-pack"
+      ]
+    }
+  }
+}
