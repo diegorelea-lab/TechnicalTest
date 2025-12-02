@@ -22,21 +22,25 @@ public class TechnicalTest {
 
         df.createOrReplaceTempView("bank");
 
+        //=============================
+        // 0. Create an auxiliar dataframe with age ranges
+        //=============================
+
+        Dataset <Row> dfAgeRange = df.withColumn("age_range", 
+                        when(col("age").between(18,24), "18-24")
+                        .when(col("age").between(25,35), "25-35")
+                        .when(col("age").between(36,45), "36-50")
+                        .otherwise("50+"));
+
         // ============================
         // 1. Loans by age range
         // ============================
-        Dataset<Row> loansByAgeRange = spark.sql(
-                "SELECT " +
-                        "CASE " +
-                        " WHEN age BETWEEN 18 AND 25 THEN '18-25' " +
-                        " WHEN age BETWEEN 26 AND 35 THEN '26-35' " +
-                        " WHEN age BETWEEN 36 AND 50 THEN '36-50' " +
-                        " ELSE '50+' END AS age_range, " +
-                        "COUNT(*) AS total_loans " +
-                    "FROM bank " +
-                    "WHERE loan = 'yes' " +
-                    "GROUP BY age_range " +
-                    "ORDER BY total_loans DESC"
+        Dataset<Row> loansByAgeRange = (
+                        dfAgeRange
+                .filter(col("loan").equalTo("yes"))
+                .groupBy("age_range")
+                .count()
+                .orderBy(desc("count"))
         );
 
         loansByAgeRange.show();
@@ -51,18 +55,15 @@ public class TechnicalTest {
         // ============================
         // 2. Age range + marital status with highest balance
         // ============================
-        Dataset<Row> balanceStats = spark.sql(
-                "SELECT " +
-                        "CASE " +
-                        " WHEN age BETWEEN 18 AND 25 THEN '18-25' " +
-                        " WHEN age BETWEEN 26 AND 35 THEN '26-35' " +
-                        " WHEN age BETWEEN 36 AND 50 THEN '36-50' " +
-                        " ELSE '50+' END AS age_range, " +
-                        "marital, " +
-                        "SUM(balance) AS total_balance " +
-                    "FROM bank " +
-                    "GROUP BY age_range, marital " +
-                    "ORDER BY total_balance DESC"
+        Dataset<Row> balanceStats = (
+                dfAgeRange
+                .groupBy("age_range", "marital")
+                .agg(
+                        max("balance").alias("max_balance")
+                )
+                .orderBy(
+                        desc("max_balance")
+                )
         );
 
         balanceStats.show();
@@ -77,12 +78,12 @@ public class TechnicalTest {
         // ============================
         // 3. Most common contact method (25 - 35)
         // ============================
-        Dataset<Row> contact25to35 = spark.sql(
-                "SELECT contact, COUNT(*) AS total " +
-                "FROM bank " +
-                "WHERE age BETWEEN 25 AND 35 " +
-                "GROUP BY contact " +
-                "ORDER BY total DESC"
+        Dataset<Row> contact25to35 = (
+                dfAgeRange
+                .filter(col("age_range").equalTo("25-35"))
+                .groupBy("contact")
+                .agg(count("*").alias("count"))
+                .orderBy(desc("count"))
         );
 
         contact25to35.show();
@@ -97,19 +98,18 @@ public class TechnicalTest {
         // ============================
         // 4. Avg/max/min balance by campaign + marital + job
         // ============================
-        Dataset<Row> balanceCampaign = spark.sql(
-                "SELECT campaign, marital, job, " +
-                        "AVG(balance) AS avg_balance, " +
-                        "MAX(balance) AS max_balance, " +
-                        "MIN(balance) AS min_balance " +
-                "FROM bank " +
-                "GROUP BY campaign, marital, job " +
-                "ORDER BY campaign"
+        Dataset<Row> balanceCampaign = (
+                dfAgeRange
+                .groupBy("campaign", "marital","job")
+                .agg(
+                        avg("balance").alias("avg_balance"),
+                        min("balance").alias("min_balance"),
+                        max("balance").alias("max_balance"))   
         );
 
         balanceCampaign.show();
 
-        balanceCampaign.write()
+       balanceCampaign.write()
                 .format("com.databricks.spark.csv")
                 .option("header", "true")
                 .mode("overwrite")
@@ -119,16 +119,10 @@ public class TechnicalTest {
         // ============================
         // 5. Most common job (married + housing=yes + balance>1200 + campaign=3)
         // ============================
-        Dataset<Row> mostCommonJob = spark.sql(
-                "SELECT job, COUNT(*) AS total " +
-                "FROM bank " +
-                "WHERE marital='married' " +
-                "  AND housing='yes' " +
-                "  AND balance > 1200 " +
-                "  AND campaign = 3 " +
-                "GROUP BY job " +
-                "ORDER BY total DESC"
-        );
+        Dataset<Row> mostCommonJob = dfAgeRange
+                .select("job", "marital")
+                .filter("marital == 'married' AND housing == 'yes' AND campaign = 3 AND balance > 1200"
+                );
 
         mostCommonJob.show();
 
